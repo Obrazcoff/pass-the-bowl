@@ -1,0 +1,9 @@
+# donor tables and live fundraisers never go into the repository
+data/
+.venv/
+__pycache__/
+node_modules/
+# built by src/build_app.py
+/pass-the-bowl.html
+/fund.html
+/give.html

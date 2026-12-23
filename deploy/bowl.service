@@ -1,0 +1,36 @@
+# Pass the Bowl. Lives apart from everything else: own user, own folder, answers only to nginx on this machine.
+[Unit]
+Description=Pass the Bowl (bowl.example.org)
+After=network.target
+
+[Service]
+User=bowl
+Group=bowl
+WorkingDirectory=/opt/bowl
+Environment=PORT=8130 HOST=127.0.0.1 PROXY=1 DATA=/var/lib/bowl NODE_ENV=production
+ExecStart=/opt/bowl/node/bin/node /opt/bowl/site/server/server.js
+Restart=always
+RestartSec=3
+StateDirectory=bowl
+StateDirectoryMode=0700
+MemoryMax=300M
+CPUQuota=50%
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# Sees nothing else under /opt and /var, and cannot call out: only nginx on this machine talks to it.
+TemporaryFileSystem=/opt:ro /var/www:ro /var/backups:ro
+BindReadOnlyPaths=/opt/bowl
+InaccessiblePaths=-/var/lib/docker -/etc/nginx -/etc/letsencrypt
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
