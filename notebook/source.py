@@ -1,48 +1,47 @@
 # %% [markdown]
-# # Pass the Bowl: who should a shelter write to this week?
+# # Pass the Bowl: choosing which past donors a shelter should contact
 #
-# A small shelter has a spreadsheet of people who once helped and time for about 200 messages. This notebook builds
-# the list that answers "which 200?", tests it on **two real organisations**, and exports the exact weights our web page runs.
+# This notebook trains the donor ranking used on our web page, tests it on two real fundraising datasets and exports the weights. The use case is a small shelter that has a spreadsheet of past donations and enough volunteer time for about 200 messages.
 #
-# **What we found**
+# Main results:
 #
-# | Write to 20% of past donors, chosen by | Organisation 1: share of all money | Organisation 2: share of all money |
+# | Top 20% of past donors, ranked by | Organisation 1: share of all money | Organisation 2: share of all money |
 # |---|--:|--:|
 # | **Our list** | **29.7%** | **61.8%** |
 # | Largest past gift first | 28.5% | 62.8% |
 # | Most recent donors first | 23.5% | 32.5% |
 # | Random people | 20% | 20% |
 #
-# *61.8% is the score of the version we chose. If the choice itself is repeated without the people being scored, it is 61.6% (section 5).*
+# *61.8% is for the final model specification. With model selection repeated inside cross-validation it is 61.6% (section 5).*
 #
-# 1. The list clearly beats writing to the most recent donors, at both organisations.
-# 2. It does **not** beat the best simple rule, "largest past gift first". On average over the two it is a tie. We tell users so on the page.
-# 3. Our first model won at home and failed at the second organisation. Section 4 shows why, section 5 how we rebuilt it.
-# 4. A sponsor's match raised the share of people who gave, but a model could not pick *who* should be offered it. So the product offers 1:1 to everyone.
+# - The list is much better than contacting the most recent donors, at both organisations.
+# - It is not better than sorting by the largest past gift. Averaged over the two organisations the difference is close to zero.
+# - Our first model was trained on organisation 1 only and did badly at organisation 2 (section 4), so we retrained it on both (section 5).
+# - A matching offer from a sponsor increased the share of people who gave. We could not predict which donors should get the offer, so in the product everyone gets the same 1:1 match.
 #
-# Every threshold was written down before the run that tested it. Only the first of our five checks passed in full. All five are in section 9.
+# We set five checks with thresholds before running them. Only the first one passed completely; section 9 lists all of them.
 #
-# Three versions of the model appear below:
+# There are three versions of the model in this notebook:
 #
 # | Version | Learned on | Organisation 1 | Organisation 2 | Where |
 # |---|---|--:|--:|---|
-# | First, seven facts | organisation 1 | 30.9% | cannot run, two facts are missing | section 3, was live on the page |
-# | Its five-fact relative | organisation 1 | 29.5% | 53.6% | section 4, only for this test |
-# | **Live version**, five facts | both | **29.7%** | **61.8%** | sections 5 and 6, live now |
+# | First, seven inputs | organisation 1 | 30.9% | cannot run, three inputs are missing | section 3, used to be on the page |
+# | Same with five inputs | organisation 1 | 29.5% | 53.6% | section 4, only for this test |
+# | **Current**, five inputs | both | **29.7%** | **61.8%** | sections 5 and 6, on the page now |
 #
-# *Runs end to end in about six minutes on Kaggle, no GPU needed. Turn on Internet in the notebook settings, or attach the four data files.*
+# *It takes about six minutes on Kaggle without a GPU. Turn on Internet in the notebook settings, or attach the four data files.*
 
 # %% [markdown]
-# ## 1. Data: two organisations that asked their past donors for money
+# ## 1. Data
 #
-# There is no public table of Malaysian shelter donors, so we use two public ones in which we know who was asked **and** what each person gave.
+# We couldn't find a public dataset of Malaysian shelter donors, so we use two US datasets which record everyone who was asked for money and how much they gave.
 #
-# - **Organisation 1**, a US national veterans organisation: [KDD Cup 1998](https://doi.org/10.24432/C5401H), one mailing to 191,779 people who had stopped giving (CC BY 4.0).
-# - **Organisation 2**, a US nonprofit: [Karlan and List 2007](https://doi.org/10.7910/DVN/27853), one mailing to 50,083 past donors, with a *randomised* matching offer (CC0).
+# - Organisation 1, a US national veterans organisation: [KDD Cup 1998](https://doi.org/10.24432/C5401H), one mailing to 191,779 people who had stopped giving (CC BY 4.0).
+# - Organisation 2, a US nonprofit: [Karlan and List 2007](https://doi.org/10.7910/DVN/27853), one mailing to 50,083 past donors, with a randomised matching offer (CC0).
 #
-# The code checks each file's fingerprint. In file 2 the last gift is recovered as "new gift minus change", the way its authors stored it; 118 people have no earlier gift at all, and none of them gave.
+# The code checks the MD5 of each file. In the second dataset the size of the last gift has to be recovered as "new gift minus change", because that is how the authors stored it. 118 people there have no earlier gift, and none of them gave.
 #
-# We keep only what a shelter can compute from its own table of names, dates and amounts. No age, address, income or census fields, though the files have them.
+# We only use inputs that a shelter can compute from names, dates and amounts. Age, address, income and census fields are in the files but we ignore them.
 
 # %%
 import hashlib, json, os, tempfile, time, urllib.request, warnings
@@ -146,10 +145,9 @@ pd.DataFrame({
 }, index=["Organisation 1, learning part", "Organisation 1, test part", "Organisation 2"])
 
 # %% [markdown]
-# The two could hardly be more different. Organisation 1 wrote only to people who had gone quiet, almost all of them 1 to 2 years earlier.
-# Organisation 2 wrote to everybody. A list that works at both has a better chance at a shelter we have never seen.
+# The two mailings are very different. Organisation 1 only wrote to lapsed donors, most of whom had last given 1 to 2 years earlier, and organisation 2 wrote to everybody.
 #
-# Money is always divided by the organisation's own usual gift, so dollars of 1997 and ringgit of today look the same to the model.
+# Amounts are always divided by the organisation's usual gift, so that 1997 dollars and today's ringgit are on the same scale.
 
 # %%
 BLUE, ORANGE, GREY, LIGHT, INK, MUTED = "#257de0", "#f47230", "#8a8f98", "#e3e6eb", "#191919", "#666666"
@@ -177,14 +175,13 @@ headline(fig, "Organisation 1 wrote only to people who had gone quiet")
 plt.show()
 
 # %% [markdown]
-# ## 2. The rules of the game
+# ## 2. Metric and baselines
 #
-# **Measure.** Write to the top 20% of the list. What share of *all* the money given did those people give? Random choice scores 20%.
-# People tied at the edge of the list share the remaining places, so ties cannot be decided in our favour.
+# The metric is the share of all donated money that comes from the top 20% of a ranking. Random order gives 20%. When several people are tied at the cut-off, they share the remaining places.
 #
-# **Opponents.** Simple rules anyone can apply by sorting a spreadsheet. We compare with *all* of them, not only with a weak one.
+# The baselines are simple rules that anyone could apply by sorting a spreadsheet, and we compare with all of them.
 #
-# **Error bars.** 95% intervals from 1,000 bootstrap resamples of *all* people, givers or not. Every resample cuts both lists again at 20%. Always on the *difference* between two lists scored on the same people.
+# The 95% intervals come from 1,000 bootstrap resamples of all people, including those who didn't give. In each resample both rankings are cut at 20% again, and the interval is for the difference between two rankings of the same people.
 
 # %%
 def in_top(score, part=.2):
@@ -243,15 +240,13 @@ pd.DataFrame({name: {rule: f"{share(s, y):.1%}" for rule, s in simple_rules(x).i
               for name, x, y in ((ORG[0], test_x, test_y), (ORG[1], org2_x, org2_y))}).fillna("not in the file")
 
 # %% [markdown]
-# "Largest gift first" is the strongest simple rule at both organisations. "Most recent first" is weak at both.
+# The best simple rule at both organisations is "largest gift first". "Most recent first" is weak at both.
 #
-# Looking back, we first compared our model with "most money per month", because it was the best rule on the *learning* part.
-# On the test part "largest gift first" is stronger, so that is the opponent we use everywhere below.
+# At first we compared our model with "most money per month", because that was the best rule on the learning part of organisation 1. On the test part "largest gift first" is better, so from here on we compare with that one.
 #
-# ## 3. First model: a win at home
+# ## 3. First model, trained on organisation 1
 #
-# Two small models. A logistic regression estimates the **chance** that a person gives. A ridge regression on the log of the gift estimates **how much**.
-# Multiply the two and sort. Small on purpose: it runs inside the browser, costs nothing, and each number can be explained to a volunteer.
+# There are two parts: a logistic regression for whether the person gives, and a ridge regression on the log amount for how much. The ranking is by the product of the two. We chose such simple models because they have to run in a browser and a volunteer should be able to see why someone is on the list.
 
 # %%
 def fit(parts):
@@ -302,12 +297,11 @@ for rule, (d, low, high, _) in first_versus.items():
     print(f"   minus {rule:28s} {d:+5.1f} points   95% {low:+.1f} .. {high:+.1f}")
 
 # %% [markdown]
-# It beats every simple rule and every interval is above zero. Many projects would stop here.
+# Here the model is better than every simple rule, and none of the intervals include zero.
 #
-# ## 4. Its five-fact relative away from home: a loss
+# ## 4. The same model at organisation 2
 #
-# Organisation 2 does not record gifts of the last 24 months or the average gift, so we cannot run the seven-fact model there.
-# We take its closest relative: same method, same learning data, only the five facts both files have.
+# Three of the seven inputs don't exist in the second dataset: the number and the sum of gifts in the last 24 months, and the average gift. So for this test we trained the same kind of model on the same data with the five inputs that both files have.
 
 # %%
 def inputs(x, kind="plain"):
@@ -333,7 +327,7 @@ away = d
 pd.DataFrame(rows).T
 
 # %% [markdown]
-# At the second organisation the model loses to a rule that takes one click in a spreadsheet, and the loss is far outside chance. Which half fails?
+# At organisation 2 this model is clearly worse than sorting by the largest gift. To find out which part causes it, we replaced each part in turn with one trained on organisation 2.
 
 # %%
 Z2 = inputs(org2_x)
@@ -368,15 +362,13 @@ headline(fig, "Generous donors answer less often at one organisation, not at the
 plt.show()
 
 # %% [markdown]
-# A local **amount** half changes nothing. A local **chance** half repairs most of the loss. So the chance is what did not travel.
+# Replacing the amount part changes almost nothing, and replacing the probability part recovers most of the loss.
 #
-# The chart shows the likely reason. At organisation 1, people who give small sums answer almost twice as often as generous ones, so the model learned "generous people rarely answer" and moved them down.
-# At organisation 2 there is no such habit, and those are the people who bring the money. The model seems to have taken one organisation's habit for a law.
+# The chart shows the likely reason. At organisation 1 people who give small amounts respond almost twice as often as people who give large amounts, so the model ranks large donors lower. At organisation 2 there is no such difference, and large donors bring in most of the money.
 #
-# ## 5. Rebuilding it on both organisations
+# ## 5. Training on both organisations
 #
-# Six candidates, simplest first. We wrote the choice rule before running: highest cross-validated share, averaged over the two organisations;
-# within 0.3 points of the best, the simplest wins. The idea to mix in the largest gift came *after* seeing organisation 2, so the scoring below has to make up for that.
+# We compared six candidates. The selection rule was fixed before running: take the highest cross-validated share averaged over the two organisations, and among candidates within 0.3 points of the best take the simplest. The idea of including the largest gift came after we had seen organisation 2, so the evaluation below has to correct for that.
 
 # %%
 CANDIDATES = {  # name: (inputs, learn on both organisations?, power of the largest gift)
@@ -420,8 +412,7 @@ print("winner:", winner)
 pd.DataFrame({n: {ORG[0]: f"{a:.1%}", ORG[1]: f"{b:.1%}", "mean": f"{(a + b) / 2:.2%}"} for n, (a, b) in table.items()}).T
 
 # %% [markdown]
-# **An honest score for organisation 2.** It has no separate test part, and we have looked at it before. So we repeat everything that looks at who gave, the choice between candidates included,
-# without the people being scored: 5 folds, 6 different random splits, averaged. (Medians and cut-offs of the inputs come from the whole list, as they would at a shelter; they never see the answers.) This is the slow cell (1 to 2 minutes).
+# For organisation 2 there is no separate test set, and we had already looked at its data. So the whole procedure that uses the outcomes, including the choice between candidates, is repeated inside 5-fold cross-validation with 6 different splits. Medians and cut-offs of the inputs are computed on the whole list, as they would be at a shelter, and don't use the outcomes. This cell is slow (1 to 2 minutes).
 
 # %%
 nested, picks = [], []
@@ -449,15 +440,13 @@ print(f"organisation 2: {nested_share:.1%}, minus largest gift first {guest[0]:+
 print("threshold 'holds on both' (written before the run):", "PASS" if home[1] > 0 and guest[0] >= 0 and guest[1] > -2 else "NOT PASSED")
 
 # %% [markdown]
-# Not passed. At organisation 2 the rebuilt list stays 1 point behind "largest gift first".
+# This check did not pass: at organisation 2 the new model is 1 point behind "largest gift first".
 #
-# By the rule we had written, that meant "do not ship". We shipped it anyway, and want to be open about that. Our rule compared the new list with the best simple rule and forgot to ask
-# whether it is better than the model that was live at the time. The new list gives up about 1 point at organisation 1 and wins back about 8 at organisation 2. For a shelter we have never seen, that is the safer choice.
+# So by our own rule it shouldn't have been released. We released it because the rule compares the new model only with the best simple rule, and the page already had an older model. Compared with that older one, the new model loses about 1 point at organisation 1 and gains about 8 at organisation 2, which seems a better choice for a shelter we have no data on.
 #
-# ## 6. The list that is live on the page
+# ## 6. The model on the page
 #
-# One technical change: odd values are cut at fixed borders stored with the model, because a shelter with 30 donors has no meaningful percentiles.
-# At organisation 1 we score exactly the weights the page runs. At organisation 2 every person is scored by a copy of the same recipe that has not seen that person.
+# There is one technical difference: extreme values are cut at fixed limits that are stored with the model, because percentiles don't mean much in a table of 30 donors. For organisation 1 we score the exact weights from the page. For organisation 2 each person is scored by a model trained the same way without that person.
 
 # %%
 logs = lambda x: np.log1p(x[FACTS].fillna(x[FACTS].median()).clip(lower=0))
@@ -510,7 +499,7 @@ pd.DataFrame({rule: {"mean of both, points": f"{np.mean([versus[n, rule][0] for 
               for rule in OPPONENTS}).T
 
 # %% [markdown]
-# **Does the answer depend on choosing 20%?** We fixed 20% in advance. This look at other sizes came afterwards, so read it as a hint, not as a proof.
+# The 20% was fixed in advance. We looked at other mailing sizes afterwards, so this chart is only exploratory.
 
 # %%
 parts = np.arange(.05, .525, .025)
@@ -541,11 +530,9 @@ for name, (x, y, seed) in DATA.items():
 pd.DataFrame(sizes).T.rename_axis("our list minus largest gift first, points")
 
 # %% [markdown]
-# At organisation 1 the two lists stay close at any size. At organisation 2 our list is ahead in very small and in large mailings and slightly behind around 15 to 20%.
-# A likely reason: once the few generous donors are on both lists, "largest gift first" has little more to say, and our list still knows who tends to answer.
+# At organisation 1 the two rankings are close for all sizes. At organisation 2 our list is ahead for very small and for large mailings and slightly behind around 15 to 20%. This may be because sorting by the largest gift finds the few very generous donors quickly, but after them it doesn't know who is likely to respond.
 #
-# **Does it survive the rules of the page, and the luck of a few big gifts?** Unless the shelter changes it, the page does not suggest people who gave in the last three months, so we drop them from every list.
-# Then we take away the 1, 5 and 10 largest gifts that the mailing brought.
+# By default the page skips people who gave in the last three months, so here we remove them from every ranking. We also check what happens without the 1, 5 and 10 largest gifts.
 
 # %%
 def shares(name, keep_people=None, without=0):
@@ -566,12 +553,12 @@ print(f"organisation 2 with the rest rule: {k.sum():,} of {len(k):,} people stay
 pd.DataFrame({key: {rule: f"{v:.1%}" for rule, v in row.items()} for key, row in stress.items()}).T
 
 # %% [markdown]
-# The conclusion stays the same in every row: far ahead of "most recent first", level with "largest gift first".
+# The result is about the same in all rows: much better than "most recent first" and about equal to "largest gift first".
 
 # %% [markdown]
-# ## 7. Where the list is wrong
+# ## 7. Errors of the model
 #
-# **Is the "chance" we show true?** The page tells a volunteer "the chance of a gift is 1.4 times the average in your table". We sort people by that number, cut them into ten equal groups, and look at who really gave.
+# The page shows messages like "the chance of a gift is 1.4 times the average in your table". To check this we sort people by the predicted value, split them into ten equal groups and compare with how many actually gave.
 
 # %%
 fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharex=True, sharey=True)
@@ -598,10 +585,9 @@ for name, (said, real) in calibration.items():
     print(f"{name}: lowest tenth promised {said.iloc[0]:.1f}, was {real.iloc[0]:.1f} | highest tenth promised {said.iloc[-1]:.1f}, was {real.iloc[-1]:.1f}")
 
 # %% [markdown]
-# For nine tenths of the people the page tells the truth within the error bars or close to it. For the most likely tenth it says too much at one organisation (1.9, was 1.6)
-# and too little at the other (2.4, was 3.0). A shelter's own answers will show which way it goes there.
+# In nine of the ten groups the prediction is within the error bars or close to them. In the top group it is too high at organisation 1 (predicted 1.9, actual 1.6) and too low at organisation 2 (predicted 2.4, actual 3.0).
 #
-# **Whom do we miss?** For each group of people: their share of the list, of all money, and how much of *their* money the top 20% catches.
+# The next table shows who is missed. For each group of people it gives its share of the list and of the money, and how much of its money the top 20% catches.
 
 # %%
 def groups(name):
@@ -623,11 +609,11 @@ def groups(name):
 pd.concat({name: groups(name) for name in ORG}, axis=1)
 
 # %% [markdown]
-# - **People who never gave more than the usual gift are almost invisible to both lists.** They hold 35% of the money at organisation 1 and 22% at organisation 2, and the top 20% catches about 1% of it. A shelter with time for more letters should send more: the page lets it set the number.
-# - **At organisation 1 even the best list misses 70% of the money.** Dates and amounts say little about who will answer one particular letter. We do not promise more than that.
-# - **Our list and the rule find different people.** Ours catches more from donors of the last six months (80% against 41%, and 65% against 57%). It loses generous donors who have been quiet for one to two years at organisation 2 (37% against 64%).
+# - People who never gave more than the usual gift are almost never selected, by our list or by the rule. They hold 35% of the money at organisation 1 and 22% at organisation 2, and the top 20% catches about 1% of it. If a shelter has time for more messages it should increase the number on the page.
+# - At organisation 1 even the best ranking misses 70% of the money. Dates and amounts of past gifts don't predict very well who will answer one particular letter.
+# - Our list and "largest gift first" select different people. Ours gets more of the money from donors of the last six months (80% against 41%, and 65% against 57%). At organisation 2 it loses large donors who haven't given for one to two years (37% against 64%).
 #
-# **What it means for one small shelter.** Real gifts, simulated mailings: draw 1,000 people, write to 200, count the money. 4,000 times at each organisation.
+# To see what this means for a small list, we draw 1,000 people, select 200 and add up their real gifts, 4,000 times for each organisation.
 
 # %%
 bars, wins, mailings, givers = {}, {}, {}, {}
@@ -665,12 +651,11 @@ plt.show()
 pd.DataFrame(wins).rename_axis("our list collects, in 4,000 mailings")
 
 # %% [markdown]
-# These averages are the numbers on our page. One mailing is noisy, as the table shows, so a shelter should not judge any list by one week.
+# The averages from this table are shown on our page. Single mailings vary a lot, so one week isn't enough to judge a ranking.
 #
-# ## 8. The sponsor's match: does it help, and whom should we offer it to?
+# ## 8. Matching offers from a sponsor
 #
-# In the product a sponsor, for example a pet shop, can double gifts from a fixed budget. Organisation 2 offered a match to a random two thirds of its donors, so the effect can be measured without guessing.
-# Here all 50,083 people are used, because the comparison is between random groups.
+# In the product a sponsor such as a pet shop can double gifts from a fixed budget. Organisation 2 offered a match to a random two thirds of its donors, so we can measure the effect directly. We use all 50,083 people here because the comparison is between random groups.
 
 # %%
 offered, ratio, money, gave = all2.treatment.to_numpy(int), all2.ratio.to_numpy(int), all2_y, (all2_y > 0) * 1.
@@ -690,10 +675,9 @@ for name, g in {"any match (1:1, 2:1, 3:1)": offered == 1, "only 1:1, our offer"
 pd.DataFrame(rows).T
 
 # %% [markdown]
-# A match raises the share of people who give. The gain in money (+19%) sits right on the edge of chance, and for 1:1 alone neither change is proven. So we never promise more money.
+# With a match more people give. The increase in the amount of money (+19%) is borderline, and for 1:1 matching alone neither the number of donors nor the amount changes significantly, so the page doesn't promise more money.
 #
-# **Could a model save the sponsor's budget by picking who gets the offer?** Suppose the budget covers half of the donors. We train one model on people who saw the offer and one on people who did not,
-# offer the match where the predicted gain is largest, and compare with a random half. One split can flatter, so we use 20.
+# We also tried to choose who gets the offer. Suppose the budget is enough for half of the donors. We train one model on people who saw the offer and one on people who didn't, make the offer where the predicted gain is largest, and compare that with a random half. Results depend on the split, so we use 20 of them.
 
 # %%
 import lightgbm as lgb
@@ -721,23 +705,23 @@ print(f"without months since last gift: median {np.median(no_recency[:, 0]):+.3f
 print(f"splits in which the gain is proven: {(gains[:, 1] > 0).sum()} of 20 and {(no_recency[:, 1] > 0).sum()} of 10. This experiment could have noticed a gain of about ${smallest:.2f} per donor or more")
 
 # %% [markdown]
-# No better than a random half, with or without the suspicious column. **So the product has no model here**: every donor sees the same 1:1 offer, once a month, up to a cap, until the sponsor's budget is empty. That is simpler, fairer and easier to protect from abuse.
+# This is no better than a random half. Leaving out the "months since last gift" column, which has suspicious zeros (section 1), doesn't change that. In the product every donor therefore sees the same 1:1 offer, once a month and up to a cap, until the sponsor's budget is spent.
 #
-# ## 9. Every check we set ourselves
+# ## 9. All five checks
 #
 # | Check, threshold written before the run | Result |
 # |---|---|
-# | 1. A model beats the best simple rule of the learning part on organisation 1 | **Passed**: +3.0 points for the small model of section 3. The check was first written for a heavier blend, too heavy for a browser; it got +3.6 and is not repeated here |
-# | 2. The same kind of model beats simple rules at organisation 2 without relearning | **Not passed**: 9 points behind "largest gift first" |
+# | 1. A model beats the best simple rule of the learning part on organisation 1 | **Passed**: +3.0 points for the small model of section 3. The check was first written for a heavier blend that got +3.6 but was too large for a browser; it isn't repeated here |
+# | 2. The same kind of model beats simple rules at organisation 2 without retraining | **Not passed**: 9 points behind "largest gift first" |
 # | 3. A model chooses better than chance who should be offered the match | **Not passed**: no better than a random half over 20 splits |
-# | 4. The rebuilt list holds at both organisations | **Not passed**: 1 point behind the rule at organisation 2 |
-# | 5. The rebuilt list beats *every* simple rule on average over both | **Not passed** against "largest gift first" (a tie), passed against the other four |
+# | 4. The retrained list holds at both organisations | **Not passed**: 1 point behind the rule at organisation 2 |
+# | 5. The retrained list beats *every* simple rule on average over both | **Not passed** against "largest gift first" (a tie), passed against the other four |
 #
-# ## 10. What it costs and what it can raise
+# ## 10. Costs and expected funds
 #
-# The model is five multiplications per person and runs in the shelter's browser, so **inference costs nothing at any scale**. The only server keeps the shared fundraiser.
-# The table below is arithmetic with stated assumptions, not a forecast. We take the simulated mailings of section 7 and scale the real gifts so that each organisation's usual gift ($15 and $35) becomes RM 30.
-# The average gift comes out higher than RM 30, because the list moves generous donors up. The answer rates are the ones measured above for the top 20%; change the assumptions in the first lines.
+# The model runs in the shelter's browser, so inference costs nothing. The only server is the one that stores the shared fundraiser.
+#
+# The table below uses the simulated mailings from section 7, with gifts rescaled so that each organisation's usual gift ($15 and $35) becomes RM 30. The average gift comes out higher than RM 30 because the list prefers people who give more. The response rates are the ones measured above for the top 20%. All assumptions are in the first lines of the cell and can be changed.
 
 # %%
 USUAL_GIFT_RM = 30        # assumption: usual gift to a Malaysian shelter
@@ -764,14 +748,13 @@ for name in ORG:
 pd.DataFrame(rows).rename_axis("one month, 1,000 past donors")
 
 # %% [markdown]
-# These are gifts *after* a letter. Some would have come anyway, and neither file has a group without a letter, so we cannot say how many. That is why the last row matters: it shows how small the extra part may be before the letters stop paying for themselves.
+# Some of these people would have given without a letter. Neither dataset has a group that got no letter, so we can't estimate how many. The last row shows what share of the gifts has to be additional for the mailing to pay for itself.
 #
-# The hosting cost is the whole server; ten shelters would share it. By e-mail the cost is small next to the money raised. By WhatsApp it is not, which is why a list matters: 200 paid messages, not 1,000.
-# A sponsor who matches 1:1 adds up to the same sum again from their own budget. It is not counted here.
+# The hosting cost is for the whole server, and ten shelters would share it. With e-mail the cost is small compared to the gifts. With WhatsApp each message is paid, so it makes a difference whether you send 200 or 1,000. The sponsor's match isn't included; at 1:1 it could add up to the same amount again.
 #
-# ## 11. The weights that the page runs
+# ## 11. Weights used on the page
 #
-# The page stores 32 numbers. We rebuild them here and check them against the file that is live. The page's own JavaScript is tested separately: on 300 made-up donors it gives the same facts, chances and list scores as Python.
+# The page stores 32 numbers. Here we compute them again and compare them with the file on the site. The JavaScript is tested separately: for 300 made-up donors it gives the same inputs, probabilities and scores as Python.
 
 # %%
 shift = np.mean([np.log(USUAL[k]) for k in ("learn", "org2")])  # gifts were learned in dollars, the page works in usual gifts
@@ -805,18 +788,22 @@ example = {"Aisha: six gifts, the last one 4 months ago": [(4, 50), (9, 50), (13
 pd.DataFrame({who: dict(zip(["chance", "expected gift, RM", "list score"], (f"{v:.{d}f}" for v, d in zip(score_donor(g, 50), (3, 0, 2))))) for who, g in example.items()}).T
 
 # %% [markdown]
-# ## 12. What we do not know
+# ## 12. Limitations
 #
-# - **Malaysia.** Both organisations are American, from 1997 and 2005. We found no public data on donors of a Malaysian shelter. That is why the first real mailings should be a trial with three random groups: letters by our list, letters by "largest gift first", and no letter. The third group shows how much money the letters really add. One small mailing is too noisy for that, so several shelters would have to pool their results.
-# - **The most likely donors.** For them the chance on the page can be a fifth too high or too low (section 7). A shelter's own answers should correct it after the first mailings.
-# - **Money that would have come anyway.** Both files show gifts *after* a letter. Some of these people would have given without one, and without a group that gets no letter nobody can say how many.
-# - **Tiredness.** Both files show one letter, not a year of letters. The page leaves people alone for three months after a gift; that number is our judgement, not a result.
-# - **Both files have been looked at more than once.** The test part of organisation 1 scored three versions of the model, and organisation 2 was seen before the rebuild. Nested scoring removes most of that advantage, not all of it. A third organisation would be a cleaner test.
+# - Both organisations are American and the mailings are from 1997 and 2005. We don't have data on donors of Malaysian shelters. The first real mailings should be a trial with three random groups (our list, "largest gift first", no letter), and because one small mailing is too noisy, several shelters would have to combine their results.
+# - For the most likely donors the probability on the page can be about a fifth too high or too low (section 7). It should be corrected with the shelter's own results after the first mailings.
+# - Both datasets show gifts after a letter. Some of them would have come anyway, and we don't know which.
+# - Both datasets contain a single letter. The page doesn't suggest people for three months after a gift, but we chose that number ourselves.
+# - We have used both datasets more than once. Three versions of the model were scored on the test part of organisation 1, and we had seen organisation 2 before retraining. Nested cross-validation removes most of this advantage but not all of it, so a third organisation would be a better test.
 #
-# **Sources.** Parsa, I. (1998). *KDD Cup 1998* [Dataset]. UCI Machine Learning Repository, [doi.org/10.24432/C5401H](https://doi.org/10.24432/C5401H), CC BY 4.0.
+# ### Sources
+#
+# Parsa, I. (1998). *KDD Cup 1998* [Dataset]. UCI Machine Learning Repository, [doi.org/10.24432/C5401H](https://doi.org/10.24432/C5401H), CC BY 4.0.
 # Karlan, D. and List, J. A. (2007). *Does Price Matter in Charitable Giving?* American Economic Review 97(5); data: [doi.org/10.7910/DVN/27853](https://doi.org/10.7910/DVN/27853), CC0, copy from the [gsbDBI repository](https://github.com/gsbDBI/ExperimentData).
 #
-# **Use of AI.** The code and the text were written with Claude (Anthropic); GPT (OpenAI) criticised the plan and this notebook and drew the pictures on the site. The thresholds, the data checks and the failed results are reported as they came out.
+# ### Use of AI
+#
+# The code and the text were written with Claude (Anthropic). GPT (OpenAI) criticised the plan and this notebook and drew the pictures on the site.
 
 # %%
 CLAIMS = {  # every headline number in the text above, checked against this run
