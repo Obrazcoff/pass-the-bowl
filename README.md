@@ -4,6 +4,8 @@ Pass the Bowl helps an animal shelter contact its past donors. It ranks them by 
 
 **Demo:** https://bowl.nova01.click. Click "See an example" to try it with made-up donors. No real money is involved.
 
+**Video (2:50):** https://youtu.be/HfXj0gXS6Xo
+
 Built for the Kaggle hackathon [PetFinder.my - AI Fur Good](https://www.kaggle.com/competitions/petfinder-ai-fur-good).
 
 ![The list of people to write to, with a ready message](screens/4-messages.png)
