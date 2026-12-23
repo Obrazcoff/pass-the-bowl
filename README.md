@@ -74,6 +74,7 @@ The last command rewrites `app/model.js` and the test data that keeps the page a
 | `src/two_orgs.py`, `src/match_check.py`, `src/kdd_check.py` | The checks, with their thresholds written before the first run |
 | `src/train_ship.py`, `src/ship_cv.py`, `src/small_shelter.py`, `src/old/` | The first model, kept for the record. `train_ship.py ... export` would overwrite the current one |
 | `src/walk_*.mjs`, `src/shoot_screens.mjs` | Walk the whole path in a real browser with real clicks |
+| `src/video_shots.mjs`, `src/video_build.py` | Make the walkthrough video from the live site. The large drawings it needs are not here |
 | `notebook/` | The notebook with all results, and its source |
 | `deploy/` | An example of running it on a Linux server behind nginx |
 
@@ -94,4 +95,4 @@ Before real money flows, two gaps must close: "one person" is one browser today,
 
 ## Use of AI
 
-The code and texts were written with Claude. GPT criticised the plan, the notebook and the texts, and drew the pictures.
+The code and texts were written with Claude. GPT criticised the plan, the notebook and the texts, and drew the pictures. The narrator's voice in the video was made with ElevenLabs.
